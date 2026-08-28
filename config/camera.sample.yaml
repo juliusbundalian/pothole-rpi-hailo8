@@ -1,0 +1,15 @@
+image_width: 1456
+image_height: 1088
+camera_matrix:
+  - [1757.4, 0.0, 728.0]
+  - [0.0, 1778.9, 544.0]
+  - [0.0, 0.0, 1.0]
+distortion_coefficients: [0.0, 0.0, 0.0, 0.0, 0.0]
+reprojection_error: 0.0
+height_m: 1.0
+pitch_deg: 45.0
+roll_deg: 0.0
+yaw_deg: 0.0
+calibrated: false
+timestamp: sample-unvalidated
+config_version: 1

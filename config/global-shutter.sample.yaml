@@ -1,0 +1,8 @@
+camera:
+  kind: global-shutter
+  backend: picamera2
+  device: "0"
+  width: 1456
+  height: 1088
+  # No metric calibration is bundled; supply a validated file for centimeters.
+  calibration: null

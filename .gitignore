@@ -1,0 +1,51 @@
+# Nested repository/worktree
+/.roadwatch-api-worktree/
+
+# Python environments and caches
+/.venv/
+/venv/
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/
+/.coverage
+__pycache__/
+*.py[cod]
+
+# Credentials and local environment
+.env
+.env.*
+*.env
+!*.env.example
+!config/roadwatch.env.example
+
+# Runtime state and generated output
+/roadwatch_state/
+/results/
+/runs/
+/comparison/
+*.sqlite
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.db
+*.log
+
+# Model binaries; keep manifests and metadata in Git
+*.hef
+*.pt
+*.pth
+*.onnx
+*.engine
+*.tflite
+*.joblib
+
+# Raw field/research inputs are local until an LFS/data policy is chosen
+/DATA (PDF)/
+/DATA (PHOTOS)/
+/calibration/captures/
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+*.swp
+*~

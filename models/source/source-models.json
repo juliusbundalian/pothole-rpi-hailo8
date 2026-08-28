@@ -1,0 +1,8 @@
+{
+  "checkpoint": "pothole-seg.pt",
+  "classes": {
+    "0": "pothole"
+  },
+  "source_sha256": "acece797a3e690225f10948be127e52ef19f626f7ac6dfe40150779068b8308a",
+  "task": "segment"
+}

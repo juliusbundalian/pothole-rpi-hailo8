@@ -1,0 +1,7 @@
+camera:
+  kind: dji
+  backend: uvc
+  device: /dev/video0
+  width: 1280
+  height: 720
+  calibration: null

@@ -1,0 +1,5 @@
+-r requirements-base.txt
+# Repeated direct pins make the primary lock self-describing for operators.
+PyYAML==6.0.2
+numpy==2.2.6
+ultralytics==8.4.115

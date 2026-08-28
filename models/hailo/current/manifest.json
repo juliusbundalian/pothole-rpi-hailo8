@@ -1,0 +1,36 @@
+{
+  "depth": {
+    "calibration": {
+      "dataset": "depth8.yaml",
+      "kind": "platform-default"
+    },
+    "hef": "depth_hailo_model/yolo26n-depth.hef",
+    "hef_sha256": "66ab881a8edce77103d3fd911f1d207054c3c2da2564defadbac1156d079d9a4",
+    "metadata": "depth_hailo_model/metadata.yaml",
+    "source_sha256": null,
+    "task": "depth"
+  },
+  "imgsz": 640,
+  "model_set_id": "20260824-platform-trial",
+  "release_status": "trial",
+  "schema_version": 2,
+  "segmentation": {
+    "calibration": {
+      "dataset": "coco128-seg.yaml",
+      "kind": "platform-default"
+    },
+    "classes": {
+      "0": "pothole"
+    },
+    "hef": "segmentation_hailo_model/best.hef",
+    "hef_sha256": "f0da993b856d0c818a1569310cef5c06d0ca0404e6d48d7fd99521721de4ee85",
+    "metadata": "segmentation_hailo_model/metadata.yaml",
+    "source_sha256": "acece797a3e690225f10948be127e52ef19f626f7ac6dfe40150779068b8308a",
+    "task": "segment"
+  },
+  "target": "hailo8",
+  "toolchain": {
+    "dfc": "unknown-platform-managed",
+    "ultralytics": "8.4.127"
+  }
+}
