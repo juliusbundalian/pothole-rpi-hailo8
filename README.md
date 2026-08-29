@@ -195,3 +195,7 @@ Host-side logic tests do not require camera, GPS, or Hailo hardware:
 
 Field release still requires a calibrated camera, a real NEO-M8N outdoor fix,
 and an end-to-end upload against the deployed API.
+
+For the controlled Pi/API connection release procedure—including local contract
+gates, staging-only smoke authorization, and the separately authorized
+production canary—see [the Pi API connection runbook](docs/pi-api-connection-runbook.md).
