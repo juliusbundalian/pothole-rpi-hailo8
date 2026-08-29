@@ -5,28 +5,19 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import os
-from pathlib import Path
 import sys
 
 from . import app
+from .connection import ApiConnectionConfig
 from .event_ledger import EventLedger
 from .event_pipeline import EventPipelineConfig, RoadWatchEventPipeline
 from .gps import GpsFixBuffer, NeoM8NReader
 from .uploader import RoadWatchUploader, UploaderWorker
 
 
-def _required_environment(name: str) -> str:
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise RuntimeError(f"{name} is required for headless RoadWatch mode")
-    return value
-
-
 class HeadlessResources:
     def __init__(self) -> None:
-        api_url = _required_environment("ROADWATCH_API_URL")
-        device_key = _required_environment("ROADWATCH_DEVICE_API_KEY")
-        state_root = Path(os.getenv("ROADWATCH_STATE_DIR", "roadwatch_state"))
+        connection = ApiConnectionConfig.from_environment(os.environ)
         gps_port = os.getenv("ROADWATCH_GPS_PORT", "/dev/serial0")
         gps_baud = int(os.getenv("ROADWATCH_GPS_BAUD", "9600"))
         try:
@@ -34,7 +25,9 @@ class HeadlessResources:
         except ImportError as exc:
             raise RuntimeError("pyserial is required for NEO-M8N headless mode") from exc
 
-        self.ledger = EventLedger(state_root / "events.sqlite3", state_root / "evidence")
+        self.ledger = EventLedger(
+            connection.state_dir / "events.sqlite3", connection.state_dir / "evidence"
+        )
         self.ledger.recover_uploading()
         self.ledger.prune_delivered(datetime.now(timezone.utc) - timedelta(days=3))
         self.gps_stream = serial.Serial(gps_port, gps_baud, timeout=1.0)
@@ -51,7 +44,7 @@ class HeadlessResources:
             ),
         )
         self.uploader_worker = UploaderWorker(RoadWatchUploader(
-            self.ledger, api_url=api_url, device_api_key=device_key,
+            self.ledger, api_url=connection.api_url, device_api_key=connection.device_api_key,
         ))
         self._closed = False
 
