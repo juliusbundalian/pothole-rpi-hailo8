@@ -1,0 +1,33 @@
+{
+  "fixture_version": "pi-connection-v1",
+  "form": {
+    "client_event_id": "11111111-1111-4111-8111-111111111111",
+    "scene_id": "22222222-2222-4222-8222-222222222222",
+    "detected_at": "2026-08-29T00:00:00+00:00",
+    "lat": "14.5995",
+    "lng": "120.9842",
+    "accuracy_m": "4.0",
+    "antenna_lat": "14.5995",
+    "antenna_lng": "120.9842",
+    "gps_fix_age_ms": "250",
+    "gps_quality": "gps",
+    "satellite_count": "10",
+    "hdop": "0.8",
+    "coordinates_corrected": "false",
+    "model_version": "hailo-seg-v1",
+    "area_cm2": "120.0",
+    "diameter_cm": "12.4",
+    "depth_cm": "4.5",
+    "max_depth_cm": "5.0",
+    "edge_severity_level": "medium",
+    "segmentation_confidence": "0.9",
+    "surface_type": "unknown",
+    "surface_source": "configured",
+    "measurement_confidence": "0.9",
+    "calibration_version": "cal-v1",
+    "depth_model_version": "depth-v1",
+    "measurement_method": "road-plane-p95-v1",
+    "evidence_sha256": "b6694b7a1b1eaa1228fcea9a46d4987cd406b650ce2e3c59e62be638ac166ced"
+  },
+  "evidence_base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAEf/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EH//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EH//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EH//2Q=="
+}
