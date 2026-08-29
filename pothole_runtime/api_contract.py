@@ -102,7 +102,30 @@ def validate_event_for_upload(
         raise PermanentEventError("evidence checksum mismatch")
 
 
+def detection_id_from_success(status_code: int, body: object) -> str:
+    if not isinstance(body, dict):
+        raise ValueError("success response must be an object")
+    expected_duplicate = {201: False, 200: True}.get(status_code)
+    if expected_duplicate is None or body.get("duplicate") is not expected_duplicate:
+        raise ValueError("success response duplicate flag does not match status")
+    try:
+        return str(UUID(str(body["id"])))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ValueError("success response id must be a UUID") from exc
+
+
+def bounded_retry_after(value: object) -> float | None:
+    try:
+        seconds = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    if str(seconds) != str(value).strip() or not 1 <= seconds <= 300:
+        return None
+    return float(seconds)
+
+
 __all__ = [
     "MAX_EVIDENCE_BYTES", "PermanentEventError", "gps_quality_for_nmea",
-    "multipart_form", "validate_event_for_upload",
+    "bounded_retry_after", "detection_id_from_success", "multipart_form",
+    "validate_event_for_upload",
 ]

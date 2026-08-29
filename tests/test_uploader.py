@@ -1,15 +1,21 @@
 import tempfile
 from pathlib import Path
 import unittest
+import uuid
 
 from pothole_runtime.event_ledger import EventLedger
 from pothole_runtime.uploader import RoadWatchUploader
 
 
+SERVER_ID = "33333333-3333-4333-8333-333333333333"
+SCENE_ID = "44444444-4444-4444-8444-444444444444"
+
+
 class Response:
-    def __init__(self, status_code, body):
+    def __init__(self, status_code, body, *, headers=None):
         self.status_code = status_code
         self._body = body
+        self.headers = headers or {}
 
     def json(self):
         return self._body
@@ -30,44 +36,85 @@ class UploaderTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         self.ledger = EventLedger(root / "events.sqlite3", root / "evidence")
-        self.payload = {
-            "client_event_id": "event-1", "scene_id": "scene-1",
+    def capture(self, client_event_id, *, evidence=b"\xff\xd8\xffjpeg"):
+        return self.ledger.capture({
+            "client_event_id": client_event_id, "scene_id": SCENE_ID,
             "detected_at": "2026-08-29T00:00:00+00:00", "lat": 14.6,
             "lng": 121.0, "accuracy_m": 3, "model_version": "edge-v1",
             "area_cm2": 100, "diameter_cm": 11.28, "depth_cm": 4.2,
             "segmentation_confidence": 0.9,
-        }
+        }, evidence)
 
     def tearDown(self):
         self.ledger.close()
         self.temp.cleanup()
 
-    def uploader(self, response):
+    def uploader(self, response, *, jitter=lambda a, b: a):
         session = Session(response)
-        return RoadWatchUploader(self.ledger, api_url="https://roadwatch.test", device_api_key="secret", session=session, clock=lambda: 100.0, jitter=lambda a, b: a), session
+        return RoadWatchUploader(self.ledger, api_url="https://roadwatch.test", device_api_key="secret", session=session, clock=lambda: 100.0, jitter=jitter), session
 
-    def test_success_marks_event_delivered_and_sends_checksum(self):
-        self.ledger.capture(self.payload, b"jpeg")
-        uploader, session = self.uploader(Response(201, {"id": "server-1"}))
-        result = uploader.run_once()
-        self.assertEqual(result.action, "delivered")
-        self.assertEqual(self.ledger.get("event-1").state, "delivered")
-        self.assertEqual(len(session.calls[0][1]["data"]["evidence_sha256"]), 64)
+    def next_retry_at(self, client_event_id):
+        return self.ledger._db.execute(
+            "SELECT next_retry_at FROM events WHERE client_event_id=?", (client_event_id,)
+        ).fetchone()[0]
 
-    def test_server_failure_retries_but_validation_failure_moves_to_review(self):
-        self.ledger.capture(self.payload, b"jpeg")
+    def test_new_and_duplicate_acknowledgements_require_matching_semantics(self):
+        self.capture("11111111-1111-4111-8111-111111111111")
+        uploader, _ = self.uploader(Response(201, {"id": SERVER_ID, "duplicate": False}))
+        self.assertEqual(uploader.run_once().action, "delivered")
+
+        self.capture("22222222-2222-4222-8222-222222222222")
+        uploader, _ = self.uploader(Response(200, {"id": SERVER_ID, "duplicate": True}))
+        self.assertEqual(uploader.run_once().action, "delivered")
+
+    def test_malformed_or_semantically_wrong_success_retries(self):
+        for status, body in [
+            (201, {"id": "not-a-uuid", "duplicate": False}),
+            (201, {"id": SERVER_ID, "duplicate": True}),
+            (200, {"id": SERVER_ID, "duplicate": False}),
+        ]:
+            with self.subTest(status=status, body=body):
+                event_id = str(uuid.uuid4())
+                self.capture(event_id)
+                uploader, _ = self.uploader(Response(status, body))
+                self.assertEqual(uploader.run_once().action, "retry")
+
+    def test_permanently_invalid_evidence_moves_to_review_without_network(self):
+        event = self.capture(str(uuid.uuid4()), evidence=b"not-jpeg")
+        uploader, session = self.uploader(Response(201, {"id": SERVER_ID, "duplicate": False}))
+        self.assertEqual(uploader.run_once().action, "review")
+        self.assertEqual(self.ledger.get(event.client_event_id).state, "review")
+        self.assertEqual(session.calls, [])
+
+    def test_429_honors_only_bounded_integer_retry_after(self):
+        event = self.capture(str(uuid.uuid4()))
+        uploader, _ = self.uploader(Response(429, {"detail": "slow down"}, headers={"Retry-After": "120"}))
+        self.assertEqual(uploader.run_once().action, "retry")
+        self.assertEqual(self.next_retry_at(event.client_event_id), 220.0)
+
+    def test_invalid_retry_after_values_fall_back_to_jittered_exponential_delay(self):
+        for value in ("0", "301", "1.5", "Wed, 21 Oct 2015 07:28:00 GMT", None):
+            with self.subTest(value=value):
+                event = self.capture(str(uuid.uuid4()))
+                headers = {} if value is None else {"Retry-After": value}
+                uploader, _ = self.uploader(Response(429, {"detail": "slow down"}, headers=headers), jitter=lambda a, b: b)
+                self.assertEqual(uploader.run_once().action, "retry")
+                self.assertEqual(self.next_retry_at(event.client_event_id), 101.25)
+
+    def test_server_failure_retries(self):
+        event = self.capture(str(uuid.uuid4()))
         uploader, _ = self.uploader(Response(503, {"detail": "down"}))
         self.assertEqual(uploader.run_once().action, "retry")
-        self.assertEqual(self.ledger.get("event-1").retry_count, 1)
+        self.assertEqual(self.ledger.get(event.client_event_id).retry_count, 1)
 
-        second = dict(self.payload, client_event_id="event-2")
-        self.ledger.capture(second, b"jpeg2")
+    def test_validation_failure_response_moves_to_review(self):
+        event = self.capture(str(uuid.uuid4()))
         uploader, _ = self.uploader(Response(422, {"detail": "bad measurement"}))
         self.assertEqual(uploader.run_once().action, "review")
-        self.assertEqual(self.ledger.get("event-2").state, "review")
+        self.assertEqual(self.ledger.get(event.client_event_id).state, "review")
 
     def test_authentication_failure_pauses_future_claims(self):
-        self.ledger.capture(self.payload, b"jpeg")
+        self.capture(str(uuid.uuid4()))
         uploader, session = self.uploader(Response(401, {"detail": "invalid"}))
         self.assertEqual(uploader.run_once().action, "auth_paused")
         self.assertEqual(uploader.run_once().action, "auth_paused")

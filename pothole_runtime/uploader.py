@@ -8,6 +8,13 @@ import threading
 import time
 from typing import Any, Callable
 
+from .api_contract import (
+    PermanentEventError,
+    bounded_retry_after,
+    detection_id_from_success,
+    multipart_form,
+    validate_event_for_upload,
+)
 from .event_ledger import EventLedger, PendingEvent
 
 
@@ -54,14 +61,19 @@ class RoadWatchUploader:
         if event is None:
             return UploadResult("idle")
         try:
+            validate_event_for_upload(event)
+        except PermanentEventError as exc:
+            detail = str(exc)
+            self._ledger.mark_review(event.client_event_id, detail)
+            return UploadResult("review", event.client_event_id, detail=detail)
+        try:
             response = self._post(event)
         except Exception as exc:
             return self._retry(event, f"network error: {type(exc).__name__}")
         status = int(response.status_code)
         if status in {200, 201}:
             try:
-                body = response.json()
-                detection_id = str(body["id"])
+                detection_id = detection_id_from_success(status, response.json())
             except (KeyError, TypeError, ValueError) as exc:
                 return self._retry(event, f"invalid success response: {type(exc).__name__}")
             self._ledger.mark_delivered(event.client_event_id, detection_id)
@@ -71,14 +83,16 @@ class RoadWatchUploader:
             self._ledger.schedule_retry(event.client_event_id, next_retry_at=self._clock(), error="device authentication failed")
             return UploadResult("auth_paused", event.client_event_id, status)
         detail = self._response_detail(response)
-        if status == 429 or status >= 500:
+        if status == 429:
+            delay = bounded_retry_after(response.headers.get("Retry-After"))
+            return self._retry(event, f"HTTP {status}: {detail}", status, delay=delay)
+        if status >= 500:
             return self._retry(event, f"HTTP {status}: {detail}", status)
         self._ledger.mark_review(event.client_event_id, f"HTTP {status}: {detail}")
         return UploadResult("review", event.client_event_id, status, detail)
 
     def _post(self, event: PendingEvent) -> Any:
-        form = {name: self._wire(value) for name, value in event.payload.items() if value is not None}
-        form["evidence_sha256"] = event.evidence_sha256
+        form = multipart_form(event)
         with event.evidence_path.open("rb") as evidence:
             return self._session.post(
                 self._endpoint,
@@ -89,12 +103,6 @@ class RoadWatchUploader:
             )
 
     @staticmethod
-    def _wire(value: object) -> str:
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        return str(value)
-
-    @staticmethod
     def _response_detail(response: Any) -> str:
         try:
             body = response.json()
@@ -102,9 +110,17 @@ class RoadWatchUploader:
         except (TypeError, ValueError, AttributeError):
             return "request rejected"
 
-    def _retry(self, event: PendingEvent, detail: str, status_code: int | None = None) -> UploadResult:
-        base = min(300.0, 2.0 ** min(event.retry_count, 8))
-        delay = self._jitter(base, base * 1.25)
+    def _retry(
+        self,
+        event: PendingEvent,
+        detail: str,
+        status_code: int | None = None,
+        *,
+        delay: float | None = None,
+    ) -> UploadResult:
+        if delay is None:
+            base = min(300.0, 2.0 ** min(event.retry_count, 8))
+            delay = self._jitter(base, base * 1.25)
         self._ledger.schedule_retry(event.client_event_id, next_retry_at=self._clock() + delay, error=detail)
         return UploadResult("retry", event.client_event_id, status_code, detail)
 
