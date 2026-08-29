@@ -1,5 +1,6 @@
 # Nested repository/worktree
 /.roadwatch-api-worktree/
+/.worktrees/
 
 # Python environments and caches
 /.venv/
