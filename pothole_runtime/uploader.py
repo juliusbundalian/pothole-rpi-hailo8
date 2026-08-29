@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import random
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -16,6 +17,13 @@ from .api_contract import (
     validate_event_for_upload,
 )
 from .event_ledger import EventLedger, PendingEvent
+
+
+MAX_PUBLIC_ERROR_LENGTH = 500
+_CREDENTIAL_TEXT = re.compile(
+    r"(?:x-device-api-key|api[_ -]?key|authorization|bearer\s|credential|token|secret)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -82,13 +90,13 @@ class RoadWatchUploader:
             self.authentication_paused = True
             self._ledger.schedule_retry(event.client_event_id, next_retry_at=self._clock(), error="device authentication failed")
             return UploadResult("auth_paused", event.client_event_id, status)
-        detail = self._response_detail(response)
+        detail = self._http_error(status, response)
         if status == 429:
             delay = bounded_retry_after(response.headers.get("Retry-After"))
-            return self._retry(event, f"HTTP {status}: {detail}", status, delay=delay)
+            return self._retry(event, detail, status, delay=delay)
         if status >= 500:
-            return self._retry(event, f"HTTP {status}: {detail}", status)
-        self._ledger.mark_review(event.client_event_id, f"HTTP {status}: {detail}")
+            return self._retry(event, detail, status)
+        self._ledger.mark_review(event.client_event_id, detail)
         return UploadResult("review", event.client_event_id, status, detail)
 
     def _post(self, event: PendingEvent) -> Any:
@@ -102,13 +110,19 @@ class RoadWatchUploader:
                 timeout=self._timeout,
             )
 
-    @staticmethod
-    def _response_detail(response: Any) -> str:
+    def _http_error(self, status: int, response: Any) -> str:
+        prefix = f"HTTP {status}: "
         try:
             body = response.json()
-            return str(body.get("detail", "request rejected"))[:500]
+            detail = str(body.get("detail", "request rejected"))
         except (TypeError, ValueError, AttributeError):
-            return "request rejected"
+            detail = "request rejected"
+        if self._key:
+            detail = detail.replace(self._key, "[REDACTED]")
+        if _CREDENTIAL_TEXT.search(detail):
+            detail = "request rejected"
+        remaining = MAX_PUBLIC_ERROR_LENGTH - len(prefix)
+        return prefix + detail[:remaining]
 
     def _retry(
         self,

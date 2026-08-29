@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-from typing import Mapping
+import time
+from typing import Callable, Mapping
 from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
@@ -53,11 +54,14 @@ def run_staging_smoke(
     fixture: Mapping[str, object],
     run_id: str,
     session: object,
+    *,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, object]:
     """Post the deterministic fixture twice and verify idempotent acknowledgement."""
     if config.environment != "staging":
         raise ValueError("staging smoke is permitted only in staging")
 
+    started_at = clock()
     client_event_id = str(uuid5(SMOKE_NAMESPACE, f"pi-connection-v1:{run_id}:event"))
     scene_id = str(uuid5(SMOKE_NAMESPACE, f"pi-connection-v1:{run_id}:scene"))
     evidence = _evidence_from_fixture(fixture)
@@ -85,6 +89,7 @@ def run_staging_smoke(
         "client_event_id": client_event_id,
         "server_detection_id": first_id,
         "status_codes": [first_status, second_status],
+        "elapsed_seconds": round(max(0.0, clock() - started_at), 6),
     }
 
 

@@ -60,7 +60,14 @@ class StagingSmokeTests(unittest.TestCase):
             Response(201, {"id": SERVER_ID, "duplicate": False}),
             Response(200, {"id": SERVER_ID, "duplicate": True}),
         ])
-        report = run_staging_smoke(config_for("staging"), self.fixture, "run-001", session)
+        monotonic_values = iter((10.0, 12.5))
+        report = run_staging_smoke(
+            config_for("staging"),
+            self.fixture,
+            "run-001",
+            session,
+            clock=lambda: next(monotonic_values),
+        )
 
         expected_event = str(uuid5(SMOKE_NAMESPACE, "pi-connection-v1:run-001:event"))
         expected_scene = str(uuid5(SMOKE_NAMESPACE, "pi-connection-v1:run-001:scene"))
@@ -70,6 +77,7 @@ class StagingSmokeTests(unittest.TestCase):
             "client_event_id": expected_event,
             "server_detection_id": SERVER_ID,
             "status_codes": [201, 200],
+            "elapsed_seconds": 2.5,
         })
         self.assertEqual(len(session.calls), 2)
         self.assertEqual(session.calls[0]["url"], "https://staging-api.roadwatch.example/api/detections")

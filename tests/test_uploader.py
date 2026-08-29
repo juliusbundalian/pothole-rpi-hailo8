@@ -58,6 +58,11 @@ class UploaderTests(unittest.TestCase):
             "SELECT next_retry_at FROM events WHERE client_event_id=?", (client_event_id,)
         ).fetchone()[0]
 
+    def last_error(self, client_event_id):
+        return self.ledger._db.execute(
+            "SELECT last_error FROM events WHERE client_event_id=?", (client_event_id,)
+        ).fetchone()[0]
+
     def test_new_and_duplicate_acknowledgements_require_matching_semantics(self):
         self.capture("11111111-1111-4111-8111-111111111111")
         uploader, _ = self.uploader(Response(201, {"id": SERVER_ID, "duplicate": False}))
@@ -112,6 +117,33 @@ class UploaderTests(unittest.TestCase):
         uploader, _ = self.uploader(Response(422, {"detail": "bad measurement"}))
         self.assertEqual(uploader.run_once().action, "review")
         self.assertEqual(self.ledger.get(event.client_event_id).state, "review")
+
+    def test_reflected_device_key_and_credential_text_are_not_public_errors(self):
+        for response_detail, expected in (
+            ("secret", "HTTP 422: [REDACTED]"),
+            ("X-Device-API-Key: attacker-supplied-key", "HTTP 422: request rejected"),
+        ):
+            with self.subTest(response_detail=response_detail):
+                event = self.capture(str(uuid.uuid4()))
+                uploader, _ = self.uploader(Response(422, {"detail": response_detail}))
+
+                result = uploader.run_once()
+
+                self.assertEqual(result.detail, expected)
+                self.assertEqual(self.last_error(event.client_event_id), expected)
+                self.assertNotIn("secret", result.detail)
+                self.assertNotIn("attacker-supplied-key", result.detail)
+
+    def test_final_http_error_is_bounded_to_500_characters_in_result_and_ledger(self):
+        event = self.capture(str(uuid.uuid4()))
+        uploader, _ = self.uploader(Response(422, {"detail": "x" * 1000}))
+
+        result = uploader.run_once()
+        stored = self.last_error(event.client_event_id)
+
+        self.assertEqual(result.detail, stored)
+        self.assertEqual(len(result.detail), 500)
+        self.assertTrue(result.detail.startswith("HTTP 422: "))
 
     def test_authentication_failure_pauses_future_claims(self):
         self.capture(str(uuid.uuid4()))

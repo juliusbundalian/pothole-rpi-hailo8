@@ -61,6 +61,12 @@ def main() -> int:
 
     environment = os.environ.copy()
     environment["ROADWATCH_PI_REPO"] = str(pi_root)
+    python_path = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = (
+        os.pathsep.join((str(pi_root), python_path))
+        if python_path
+        else str(pi_root)
+    )
     result = subprocess.run(
         [
             str(api_python),
