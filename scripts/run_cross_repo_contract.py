@@ -48,6 +48,11 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="API repository path; overrides automatic local discovery.",
     )
+    parser.add_argument(
+        "--api-python",
+        type=Path,
+        help="API Python interpreter path; defaults to the API checkout virtualenv.",
+    )
     return parser.parse_args()
 
 
@@ -55,8 +60,12 @@ def main() -> int:
     args = parse_args()
     pi_root = Path(__file__).resolve().parents[1]
     api_repo = args.api_repo.resolve() if args.api_repo else discovered_api_repo(pi_root)
-    api_python = api_repo / ".venv" / "bin" / "python"
-    if not api_python.is_file():
+    api_python = (
+        args.api_python.absolute()
+        if args.api_python
+        else api_repo / ".venv" / "bin" / "python"
+    )
+    if not api_python.resolve().is_file():
         raise FileNotFoundError(f"API Python interpreter not found: {api_python}")
 
     environment = os.environ.copy()
