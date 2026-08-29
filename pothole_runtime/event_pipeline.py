@@ -10,6 +10,7 @@ from uuid import uuid4
 import numpy as np
 
 from .event_ledger import EventLedger, PendingEvent
+from .api_contract import gps_quality_for_nmea
 from .gps import GpsFixBuffer
 from .tracking import FinalizedTrack, MultiPotholeTracker, Observation
 
@@ -115,7 +116,7 @@ class RoadWatchEventPipeline:
             "antenna_lat": fix.latitude if fix else None,
             "antenna_lng": fix.longitude if fix else None,
             "gps_fix_age_ms": round(abs(fix.received_monotonic - track.best.frame_monotonic) * 1000) if fix else None,
-            "gps_quality": str(fix.quality) if fix else "unavailable",
+            "gps_quality": gps_quality_for_nmea(fix.quality) if fix else None,
             "satellite_count": fix.satellite_count if fix else None,
             "hdop": fix.hdop if fix else None,
             "heading_deg": fix.heading_deg if fix else None,
@@ -132,7 +133,7 @@ class RoadWatchEventPipeline:
             "measurement_confidence": max(0.0, min(1.0, track.best.quality_score)),
             "calibration_version": self.config.calibration_version,
             "depth_model_version": self.config.depth_model_version,
-            "measurement_method": "segmentation_road_plane_v1",
+            "measurement_method": "road-plane-p95-v1",
         }
         return self.ledger.capture(payload, self.jpeg_encoder(track.best.evidence), state="ready" if ready else "review")
 

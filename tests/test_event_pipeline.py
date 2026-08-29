@@ -52,6 +52,9 @@ class EventPipelineTests(unittest.TestCase):
         self.assertEqual(len({event.client_event_id for event in events}), 2)
         self.assertEqual(len({event.scene_id for event in events}), 1)
         self.assertTrue(all(event.payload["edge_severity_level"] == "medium" for event in events))
+        self.assertEqual(events[0].payload["gps_quality"], "gps")
+        self.assertEqual(events[0].payload["measurement_method"], "road-plane-p95-v1")
+        self.assertNotIn("pothole_offset_east_m", events[0].payload)
 
     def test_missing_gps_is_preserved_for_review_not_uploaded(self):
         pipeline = RoadWatchEventPipeline(
