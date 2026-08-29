@@ -24,16 +24,24 @@ Probe = Callable[[str, tuple[float, float]], int]
 
 
 def _check_state_dir(state_dir: Path) -> bool:
+    temporary_path: Path | None = None
+    writable = True
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
         descriptor, filename = tempfile.mkstemp(
             dir=state_dir, prefix=".roadwatch-preflight-", suffix=".tmp"
         )
+        temporary_path = Path(filename)
         os.close(descriptor)
-        Path(filename).unlink()
     except OSError:
-        return False
-    return True
+        writable = False
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                writable = False
+    return writable
 
 
 def run_preflight(environ: Mapping[str, str], probe: Probe) -> dict[str, object]:

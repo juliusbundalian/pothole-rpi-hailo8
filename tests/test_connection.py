@@ -47,3 +47,17 @@ class ConnectionConfigTests(unittest.TestCase):
                 values = {**base, name: value}
                 with self.assertRaises(ValueError):
                     ApiConnectionConfig.from_environment(values)
+
+    def test_malformed_unicode_url_error_does_not_disclose_credentials(self):
+        secret = "example-device-key"
+        values = {
+            "ROADWATCH_ENVIRONMENT": "production",
+            "ROADWATCH_API_URL": f"https://{secret}@api\uff0froadwatch.example",
+            "ROADWATCH_DEVICE_API_KEY": "registered-key",
+        }
+
+        with self.assertRaises(ValueError) as raised:
+            ApiConnectionConfig.from_environment(values)
+
+        self.assertEqual(str(raised.exception), "ROADWATCH_API_URL is invalid")
+        self.assertNotIn(secret, str(raised.exception))

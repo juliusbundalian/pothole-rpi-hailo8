@@ -22,7 +22,10 @@ class ApiConnectionConfig:
             raise ValueError("ROADWATCH_ENVIRONMENT must be development, staging, or production")
 
         api_url = environ.get("ROADWATCH_API_URL", "").strip().rstrip("/")
-        parsed = urlsplit(api_url)
+        try:
+            parsed = urlsplit(api_url)
+        except ValueError:
+            raise ValueError("ROADWATCH_API_URL is invalid") from None
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("ROADWATCH_API_URL must be HTTP(S)")
         if parsed.username or parsed.password or parsed.query or parsed.fragment:

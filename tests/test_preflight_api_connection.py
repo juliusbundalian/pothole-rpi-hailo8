@@ -1,11 +1,13 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from scripts.preflight_api_connection import run_preflight
+from scripts.preflight_api_connection import _check_state_dir, run_preflight
 
 
 def environment_values(state_dir):
@@ -67,3 +69,16 @@ class PreflightApiConnectionTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("without authentication", result.stdout)
+
+    def test_state_directory_cleanup_runs_after_post_creation_failure(self):
+        real_close = os.close
+
+        def close_then_fail(descriptor):
+            real_close(descriptor)
+            raise OSError("close failed")
+
+        with mock.patch("scripts.preflight_api_connection.os.close", close_then_fail):
+            with mock.patch("scripts.preflight_api_connection.Path.unlink") as unlink:
+                self.assertFalse(_check_state_dir(Path(self.temp.name)))
+
+        unlink.assert_called_once()
