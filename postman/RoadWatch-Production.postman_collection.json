@@ -1,0 +1,1009 @@
+{
+  "info": {
+    "_postman_id": "c88d07c0-562c-4cad-a08f-a0b09a770001",
+    "name": "RoadWatch Production API",
+    "description": "Candidate production API collection for RoadWatch. Device and operator credentials are intentionally separate and empty. Never expose either credential in browser JavaScript. Candidate commit: dd58b368628758746a9d8b79dd051e84de3c6f03.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://roadwatch-api-344731689328.us-central1.run.app",
+      "type": "string"
+    },
+    {
+      "key": "deviceApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "operatorApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deviceId",
+      "value": "dev_replace_me",
+      "type": "string"
+    },
+    {
+      "key": "detectionId",
+      "value": "replace-with-detection-uuid",
+      "type": "string"
+    },
+    {
+      "key": "materialId",
+      "value": "replace-with-material-uuid",
+      "type": "string"
+    },
+    {
+      "key": "catalogId",
+      "value": "replace-with-catalog-uuid",
+      "type": "string"
+    },
+    {
+      "key": "materialCode",
+      "value": "hot_mix_asphalt",
+      "type": "string"
+    },
+    {
+      "key": "repairMethod",
+      "value": "hot_mix_patching",
+      "type": "string"
+    },
+    {
+      "key": "outcomeId",
+      "value": "replace-with-outcome-uuid",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Devices",
+      "description": "Device provisioning. Operator mutations must be made from a trusted environment.",
+      "item": [
+        {
+          "name": "List devices",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/devices",
+            "description": "Public list of active devices."
+          }
+        },
+        {
+          "name": "Register device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"vehicle-route-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/devices",
+            "description": "Returns the plaintext device api_key only once. Copy it to a secure device-side secret store; do not place it in frontend code."
+          }
+        },
+        {
+          "name": "Update device",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"vehicle-route-01-updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/devices/{{deviceId}}"
+          }
+        },
+        {
+          "name": "Delete device",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/devices/{{deviceId}}",
+            "description": "Soft-deletes the device and preserves detection history."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Detections",
+      "description": "Device ingestion and public detection reads. Single-event ingestion is idempotent when the event identity fields are supplied.",
+      "item": [
+        {
+          "name": "List detections",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/detections?limit=20&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "detections"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{deviceId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "severity",
+                  "value": "moderate",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "received",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Submit one detection",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-API-Key",
+                "value": "{{deviceApiKey}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "detected_at",
+                  "value": "2026-08-30T01:00:00Z",
+                  "type": "text"
+                },
+                {
+                  "key": "lat",
+                  "value": "14.5995",
+                  "type": "text"
+                },
+                {
+                  "key": "lng",
+                  "value": "120.9842",
+                  "type": "text"
+                },
+                {
+                  "key": "accuracy_m",
+                  "value": "3.5",
+                  "type": "text"
+                },
+                {
+                  "key": "model_version",
+                  "value": "yolov8-seg-v1.0",
+                  "type": "text"
+                },
+                {
+                  "key": "area_cm2",
+                  "value": "450.5",
+                  "type": "text"
+                },
+                {
+                  "key": "diameter_cm",
+                  "value": "24.0",
+                  "type": "text"
+                },
+                {
+                  "key": "depth_cm",
+                  "value": "8.5",
+                  "type": "text"
+                },
+                {
+                  "key": "segmentation_confidence",
+                  "value": "0.89",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "client_event_id",
+                  "value": "rpi-event-0001",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "scene_id",
+                  "value": "scene-0001",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "antenna_lat",
+                  "value": "14.5995",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "antenna_lng",
+                  "value": "120.9842",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "gps_fix_age_ms",
+                  "value": "250",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "gps_quality",
+                  "value": "3d_fix",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "satellite_count",
+                  "value": "10",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "hdop",
+                  "value": "0.9",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "heading_deg",
+                  "value": "90.0",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "pothole_offset_east_m",
+                  "value": "0.4",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "pothole_offset_north_m",
+                  "value": "1.2",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "coordinates_corrected",
+                  "value": "true",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "max_depth_cm",
+                  "value": "9.1",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "edge_severity_level",
+                  "value": "high",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "surface_type",
+                  "value": "asphalt",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "surface_source",
+                  "value": "configured",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "measurement_confidence",
+                  "value": "0.85",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "calibration_version",
+                  "value": "calibration-v1",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "depth_model_version",
+                  "value": "depth-v1",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "measurement_method",
+                  "value": "monocular_depth",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "evidence_sha256",
+                  "value": "replace-with-the-selected-images-lowercase-sha256",
+                  "type": "text",
+                  "disabled": true
+                }
+              ]
+            },
+            "url": "{{baseUrl}}/detections",
+            "description": "Select an image file before sending. Enable client_event_id, scene_id, and evidence_sha256 together, and replace the digest with the selected image's lowercase SHA-256. A new event returns 201; an identical replay returns 200 with duplicate=true."
+          }
+        },
+        {
+          "name": "Submit detection batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Device-API-Key",
+                "value": "{{deviceApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"detected_at\": \"2026-08-30T01:00:00Z\",\n    \"lat\": 14.5995,\n    \"lng\": 120.9842,\n    \"accuracy_m\": 3.5,\n    \"model_version\": \"yolov8-seg-v1.0\",\n    \"area_cm2\": 450.5,\n    \"diameter_cm\": 24.0,\n    \"depth_cm\": 8.5,\n    \"segmentation_confidence\": 0.89,\n    \"image_base64\": \"BASE64_JPEG_DATA\"\n  }\n]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/detections/batch",
+            "description": "Legacy batch flow. It does not support the new idempotency/provenance fields and sets surface_type=unknown."
+          }
+        },
+        {
+          "name": "Get detection",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/detections/{{detectionId}}"
+          }
+        },
+        {
+          "name": "Update detection",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"reviewed\",\n  \"info\": {\n    \"area_cm2\": 475.0,\n    \"diameter_cm\": 25.0,\n    \"depth_cm\": 8.8,\n    \"segmentation_confidence\": 0.91\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/detections/{{detectionId}}",
+            "description": "Currently public. Changing measurements requeues or invalidates recommendation work."
+          }
+        },
+        {
+          "name": "Delete detection",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/detections/{{detectionId}}",
+            "description": "Currently public. Soft-deletes the detection and related data."
+          }
+        },
+        {
+          "name": "Review detection surface",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"surface_type\": \"asphalt\",\n  \"reason\": \"Confirmed from the source image\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/detections/{{detectionId}}/review",
+            "description": "Allowed surface types are asphalt and concrete. Invalidates the current recommendation and queues another."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Predictions",
+      "description": "Legacy compatibility interface over asynchronous recommendation history.",
+      "item": [
+        {
+          "name": "Get compatible prediction",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/predictions/{{detectionId}}",
+            "description": "Returns the current recommendation in the legacy prediction shape, or 404 while no result exists."
+          }
+        },
+        {
+          "name": "Queue prediction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/predictions/{{detectionId}}",
+            "description": "Returns 202 with a job object. It does not synchronously return a prediction."
+          }
+        },
+        {
+          "name": "Delete prediction",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/predictions/{{detectionId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recommendations",
+      "description": "Versioned asynchronous recommendation history.",
+      "item": [
+        {
+          "name": "Get recommendation history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/recommendations/{{detectionId}}",
+            "description": "Returns an array ordered with the current recommendation first, then previous versions descending."
+          }
+        },
+        {
+          "name": "Retry recommendation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/recommendations/{{detectionId}}/retry",
+            "description": "Returns 202 with a recommendation job. Poll recommendation history for the result."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "Get report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/{{detectionId}}?format=json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "{{detectionId}}"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "description": "Use json or pdf. PDF returns a redirect."
+                }
+              ]
+            },
+            "description": "Returns 404 when the asynchronous recommendation is not ready."
+          }
+        },
+        {
+          "name": "Delete report",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/reports/{{detectionId}}",
+            "description": "Currently public. Soft-deletes the report."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Legacy Materials",
+      "description": "Legacy global material CRUD. This is not the authoritative versioned price catalog used by new recommendations.",
+      "item": [
+        {
+          "name": "List legacy materials",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/materials"
+          }
+        },
+        {
+          "name": "Create legacy material",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asphalt mix\",\n  \"unit_cost\": 125.5,\n  \"unit\": \"kg\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/materials",
+            "description": "Currently public."
+          }
+        },
+        {
+          "name": "Update legacy material",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"unit_cost\": 130.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/materials/{{materialId}}",
+            "description": "Currently public."
+          }
+        },
+        {
+          "name": "Delete legacy material",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/materials/{{materialId}}",
+            "description": "Currently public. Returns 409 when referenced by a prediction."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Price Catalogs",
+      "description": "Versioned regional price catalogs. Published catalogs are immutable.",
+      "item": [
+        {
+          "name": "List catalogs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalogs?limit=50&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create catalog",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"NCR-2026-01\",\n  \"currency\": \"PHP\",\n  \"region\": \"NCR\",\n  \"source\": \"DPWH schedule\",\n  \"effective_date\": \"2026-08-30\",\n  \"is_validated\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/catalogs"
+          }
+        },
+        {
+          "name": "Get catalog",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}"
+          }
+        },
+        {
+          "name": "Update catalog",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"DPWH schedule, verified\",\n  \"is_validated\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}",
+            "description": "Only drafts are mutable. Once activated, create a new version instead."
+          }
+        },
+        {
+          "name": "Upsert catalog material price",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"unit\": \"kg\",\n  \"unit_price\": \"125.50\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}/materials/{{materialCode}}"
+          }
+        },
+        {
+          "name": "Delete catalog material price",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}/materials/{{materialCode}}"
+          }
+        },
+        {
+          "name": "Upsert labor rate",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cost_per_m2\": \"750.00\",\n  \"minimum_charge\": \"500.00\",\n  \"is_validated\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}/labor-rates/{{repairMethod}}"
+          }
+        },
+        {
+          "name": "Delete labor rate",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}/labor-rates/{{repairMethod}}"
+          }
+        },
+        {
+          "name": "Activate catalog",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/catalogs/{{catalogId}}/activate",
+            "description": "Catalog must first be validated. Activating it deactivates the previous active catalog for the same region and currency."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Repair Outcomes",
+      "description": "Operator-managed actual repair outcomes. At most one outcome exists per detection.",
+      "item": [
+        {
+          "name": "List outcomes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/outcomes?limit=50&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "outcomes"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create outcome",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actual_method\": \"hot_mix_patching\",\n  \"actual_materials\": [\n    {\n      \"material_code\": \"hot_mix_asphalt\",\n      \"name\": \"Hot mix asphalt\",\n      \"unit\": \"kg\",\n      \"quantity\": \"25.0000\",\n      \"unit_price\": \"125.50\"\n    }\n  ],\n  \"actual_material_cost\": \"3137.50\",\n  \"actual_labor_cost\": \"750.00\",\n  \"completion_status\": \"completed\",\n  \"follow_up_condition\": \"Stable after seven days\",\n  \"rework_required\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/outcomes/{{detectionId}}"
+          }
+        },
+        {
+          "name": "Get outcome",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/outcomes/{{outcomeId}}"
+          }
+        },
+        {
+          "name": "Update outcome",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Corrected from contractor invoice\",\n  \"actual_labor_cost\": \"800.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/outcomes/{{outcomeId}}",
+            "description": "A reason and at least one changed outcome field are required. Editing a validated outcome resets validation."
+          }
+        },
+        {
+          "name": "Validate outcome",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Operator-API-Key",
+                "value": "{{operatorApiKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Invoice and completion photos verified\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/outcomes/{{outcomeId}}/validate",
+            "description": "Idempotently marks the outcome validated and training-eligible."
+          }
+        }
+      ]
+    }
+  ]
+}
