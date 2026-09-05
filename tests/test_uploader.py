@@ -32,6 +32,25 @@ class Session:
 
 
 class UploaderTests(unittest.TestCase):
+    def test_candidate_without_measurements_uploads_only_when_enabled(self):
+        event = self.ledger.capture({
+            "client_event_id": str(uuid.uuid4()), "scene_id": SCENE_ID,
+            "detected_at": "2026-09-01T07:00:00Z", "model_version": "seg-v1",
+            "segmentation_confidence": 0.6, "event_kind": "candidate",
+            "detection_status": "needs_review", "review_reason": "missing_gps",
+            "sighting_count": 1, "lat": None, "lng": None,
+            "area_cm2": None, "diameter_cm": None, "depth_cm": None,
+        }, b"\xff\xd8\xffjpeg")
+        uploader, session = self.uploader(Response(201, {"id": SERVER_ID, "duplicate": False}))
+        self.assertEqual(uploader.run_once().action, "idle")
+        self.assertEqual(self.ledger.get(event.client_event_id).state, "ready")
+        uploader.candidate_upload_enabled = True
+        self.assertEqual(uploader.run_once().action, "delivered")
+        args, kwargs = session.calls[0]
+        self.assertEqual(args[0], "https://roadwatch.test/candidates")
+        self.assertNotIn("lat", kwargs["data"])
+        self.assertNotIn("event_kind", kwargs["data"])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)

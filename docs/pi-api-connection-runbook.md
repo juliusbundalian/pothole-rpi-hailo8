@@ -46,10 +46,11 @@ command is offline SQL rendering only: do not run a migration against a remote
 database as part of this procedure.
 
 ```bash
-cd /home/axiom/pothole-rpi-hailo8/.roadwatch-api-worktree
-OPERATOR_API_KEY=test-operator-key .venv/bin/python -m pytest app/tests -q --tb=short
-.venv/bin/python -m alembic heads
-.venv/bin/python -m alembic upgrade head --sql > /tmp/roadwatch-connection-migrations.sql
+cd /home/axiom/roadwatchph-api
+API_PYTHON=/home/axiom/pothole-rpi-hailo8/.roadwatch-api-worktree/.venv/bin/python
+OPERATOR_API_KEY=test-operator-key "$API_PYTHON" -m pytest app/tests -q --tb=short
+"$API_PYTHON" -m alembic heads
+"$API_PYTHON" -m alembic upgrade head --sql > /tmp/roadwatch-connection-migrations.sql
 ```
 
 Retain the API test output, the single Alembic head, and the rendered SQL (or a
@@ -59,12 +60,14 @@ one Alembic head blocks the deployment request.
 ## Phase 3 — verify the cross-repository contract
 
 Return to the canonical Pi checkout and run the gate that checks the shared
-fixture against the API's in-process test application. It must report both
+fixture against the API's in-process test application. It must report all four
 contract tests passing.
 
 ```bash
 cd /home/axiom/pothole-rpi-hailo8
-.venv/bin/python scripts/run_cross_repo_contract.py
+.venv/bin/python scripts/run_cross_repo_contract.py \
+  --api-repo /home/axiom/roadwatchph-api \
+  --api-python /home/axiom/pothole-rpi-hailo8/.roadwatch-api-worktree/.venv/bin/python
 ```
 
 Retain its output and the Pi/API fixture revision or checksum. This command is
@@ -72,10 +75,11 @@ local only; it does not contact the deployed API or require Pi hardware.
 
 ## Phase 4 — review the API branch and request a staging deployment
 
-At plan-writing time, `feature/roadwatch-event-pipeline` was **64 commits ahead
-of the locally fetched `origin/main`**. Review that delta and choose the
-merge/cherry-pick integration path before any deployment. Do not deploy the
-branch blindly.
+The API release candidate is in the canonical checkout
+`/home/axiom/roadwatchph-api` on
+`feature/random-forest-integration`. Review its current delta from
+`origin/feature/random-forest-integration` and record the exact reviewed commit
+before any deployment. Do not deploy the branch blindly.
 
 After review, an authorized deployment operator may request a staging release
 through the approved API delivery process. The request must identify the
@@ -160,7 +164,8 @@ promote a staging revision without the required explicit authorization.
 Local completion stops before every action below. Each gate requires a new
 explicit user instruction; plan execution alone authorizes none of them.
 
-1. Review the 64-commit API delta and choose merge/cherry-pick integration.
+1. Review the current `feature/random-forest-integration` delta from its remote
+   tracking branch and record the exact candidate commit.
 2. Push an API branch and create a pull request.
 3. Deploy the reviewed API image and migrations to staging.
 4. Supply a dedicated staging device credential.

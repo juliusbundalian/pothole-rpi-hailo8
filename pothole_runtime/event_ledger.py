@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -38,6 +39,7 @@ class EventLedger:
         self._db = sqlite3.connect(self.database_path, timeout=10.0, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS events (
@@ -56,7 +58,44 @@ class EventLedger:
             )"""
         )
         self._db.execute("CREATE INDEX IF NOT EXISTS ix_events_due ON events(state, next_retry_at, created_at)")
+        self._db.execute("""CREATE TABLE IF NOT EXISTS event_audit (
+            id INTEGER PRIMARY KEY, client_event_id TEXT NOT NULL,
+            action TEXT NOT NULL, recorded_at TEXT NOT NULL, detail TEXT
+        )""")
         self._db.commit()
+
+    def _audit(self, event_id: str, action: str, detail: str = "") -> None:
+        self._db.execute("INSERT INTO event_audit(client_event_id,action,recorded_at,detail) VALUES(?,?,?,?)",
+                         (event_id, action, datetime.now(timezone.utc).isoformat(), detail))
+
+    def record_sightings(self, sightings: list[tuple[str, Mapping[str, object]]]) -> None:
+        if not sightings:
+            return
+        with self._lock:
+            for event_id, detail in sightings:
+                self._audit(event_id, "sighting", json.dumps(dict(detail), allow_nan=False))
+            self._db.commit()
+
+    def recover_captured(self) -> int:
+        """Freeze unfinished evidence for review after an interrupted process."""
+        with self._lock:
+            rows = self._db.execute("SELECT client_event_id,payload_json FROM events WHERE state='captured'").fetchall()
+            for row in rows:
+                payload = json.loads(row["payload_json"])
+                payload.update(event_kind="candidate", detection_status="needs_review",
+                               review_reason="interrupted_before_finalization")
+                self._db.execute("UPDATE events SET state='ready',payload_json=? WHERE client_event_id=?",
+                                 (json.dumps(payload, allow_nan=False), row["client_event_id"]))
+                self._audit(row["client_event_id"], "recovered_candidate")
+            self._db.commit()
+            return len(rows)
+
+    def _sync_evidence_directory(self) -> None:
+        descriptor = os.open(self.evidence_directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
     def recover_uploading(self) -> int:
         with self._lock:
@@ -67,12 +106,12 @@ class EventLedger:
     def capture(self, payload: Mapping[str, object], evidence_jpeg: bytes, *, state: str = "ready") -> PendingEvent:
         client_event_id = str(payload.get("client_event_id", "")).strip()
         scene_id = str(payload.get("scene_id", "")).strip()
-        if not client_event_id or not scene_id:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", client_event_id) or not scene_id:
             raise ValueError("client_event_id and scene_id are required")
         if not evidence_jpeg:
             raise ValueError("evidence JPEG must not be empty")
-        if state not in {"ready", "review"}:
-            raise ValueError("new events must start ready or review")
+        if state not in {"captured", "ready", "review"}:
+            raise ValueError("new events must start captured, ready or review")
         canonical = json.dumps(dict(payload), separators=(",", ":"), sort_keys=True, allow_nan=False)
         digest = hashlib.sha256(evidence_jpeg).hexdigest()
         final_path = self.evidence_directory / f"{client_event_id}.jpg"
@@ -86,19 +125,69 @@ class EventLedger:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary_path, final_path)
+            self._sync_evidence_directory()
             try:
                 with self._lock:
                     self._db.execute(
                         "INSERT INTO events(client_event_id,scene_id,state,payload_json,evidence_path,evidence_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
                         (client_event_id, scene_id, state, canonical, str(final_path), digest, datetime.now(timezone.utc).isoformat()),
                     )
+                    self._audit(client_event_id, "captured", state)
                     self._db.commit()
             except BaseException:
+                with self._lock:
+                    self._db.rollback()
                 final_path.unlink(missing_ok=True)
                 raise
         finally:
             temporary_path.unlink(missing_ok=True)
         return self.get(client_event_id)
+
+    def update_captured(self, client_event_id: str, payload: Mapping[str, object],
+                        evidence_jpeg: bytes | None = None) -> PendingEvent:
+        """Select better evidence before queueing; retain previous versions locally."""
+        canonical = json.dumps(dict(payload), separators=(",", ":"), sort_keys=True, allow_nan=False)
+        with self._lock:
+            event = self.get(client_event_id)
+            if event.state != "captured":
+                raise RuntimeError("only captured events may change")
+            if payload.get("client_event_id") != client_event_id or payload.get("scene_id") != event.scene_id:
+                raise ValueError("event identity cannot change")
+            path, digest = event.evidence_path, event.evidence_sha256
+            if evidence_jpeg is not None:
+                if not evidence_jpeg:
+                    raise ValueError("evidence JPEG must not be empty")
+                digest = hashlib.sha256(evidence_jpeg).hexdigest()
+                if digest != event.evidence_sha256:
+                    path = self.evidence_directory / f"{client_event_id}-{digest}.jpg"
+                    # Exclusive, versioned file: a crash never corrupts the selected JPEG.
+                    if not path.exists():
+                        descriptor, name = tempfile.mkstemp(prefix=".candidate-", suffix=".partial", dir=self.evidence_directory)
+                        temporary = Path(name)
+                        try:
+                            with os.fdopen(descriptor, "wb") as stream:
+                                stream.write(evidence_jpeg)
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                            os.replace(temporary, path)
+                            self._sync_evidence_directory()
+                        finally:
+                            temporary.unlink(missing_ok=True)
+                    elif path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                        raise ValueError("unsafe existing evidence revision")
+            self._db.execute("UPDATE events SET payload_json=?,evidence_path=?,evidence_sha256=? WHERE client_event_id=?",
+                             (canonical, str(path), digest, client_event_id))
+            self._audit(client_event_id, "candidate_updated", str(payload.get("sighting_count", "")))
+            self._db.commit()
+            return self.get(client_event_id)
+
+    def finalize_capture(self, client_event_id: str, payload: Mapping[str, object]) -> PendingEvent:
+        with self._lock:
+            self.update_captured(client_event_id, payload)
+            self._db.execute("UPDATE events SET state='ready' WHERE client_event_id=? AND state='captured'", (client_event_id,))
+            self._audit(client_event_id, "queued", str(payload.get("review_reason", "confirmed")))
+            self._db.commit()
+            return self.get(client_event_id)
 
     def get(self, client_event_id: str) -> PendingEvent:
         with self._lock:
@@ -107,18 +196,21 @@ class EventLedger:
             raise KeyError(client_event_id)
         return self._event(row)
 
-    def claim_due(self, now_epoch: float) -> PendingEvent | None:
+    def claim_due(self, now_epoch: float, *, include_candidates: bool = True) -> PendingEvent | None:
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 row = self._db.execute(
-                    "SELECT * FROM events WHERE state='ready' AND next_retry_at<=? ORDER BY created_at, client_event_id LIMIT 1",
-                    (now_epoch,),
+                    "SELECT * FROM events WHERE state='ready' AND next_retry_at<=? "
+                    "AND (? OR COALESCE(json_extract(payload_json,'$.event_kind'),'detection')!='candidate') "
+                    "ORDER BY created_at, client_event_id LIMIT 1",
+                    (now_epoch, include_candidates),
                 ).fetchone()
                 if row is None:
                     self._db.commit()
                     return None
                 self._db.execute("UPDATE events SET state='uploading' WHERE client_event_id=?", (row["client_event_id"],))
+                self._audit(row["client_event_id"], "upload_started")
                 self._db.commit()
             except BaseException:
                 self._db.rollback()
@@ -140,6 +232,7 @@ class EventLedger:
             if cursor.rowcount != 1:
                 self._db.rollback()
                 raise RuntimeError("event is not claimed for upload")
+            self._audit(client_event_id, "upload_retry", error[:1000])
             self._db.commit()
 
     def prune_delivered(self, before: datetime) -> int:
@@ -181,6 +274,7 @@ class EventLedger:
             if cursor.rowcount != 1:
                 self._db.rollback()
                 raise RuntimeError("event is not claimed for upload")
+            self._audit(client_event_id, state, str(values.get("last_error", "")))
             self._db.commit()
 
     @staticmethod

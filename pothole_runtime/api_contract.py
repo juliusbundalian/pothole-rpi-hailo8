@@ -38,7 +38,7 @@ def _wire(value: object) -> str:
 
 
 def multipart_form(event: PendingEvent) -> dict[str, str]:
-    form = {name: _wire(value) for name, value in event.payload.items() if value is not None}
+    form = {name: _wire(value) for name, value in event.payload.items() if value is not None and name != "event_kind"}
     form["evidence_sha256"] = event.evidence_sha256
     return form
 
@@ -64,7 +64,10 @@ def validate_event_for_upload(
     max_evidence_bytes: int = MAX_EVIDENCE_BYTES,
 ) -> None:
     form = multipart_form(event)
-    missing = [name for name in REQUIRED_FORM_FIELDS if not form.get(name, "").strip()]
+    candidate = event.payload.get("event_kind") == "candidate"
+    optional_candidate = {"lat", "lng", "accuracy_m", "area_cm2", "diameter_cm", "depth_cm"}
+    required_fields = [name for name in REQUIRED_FORM_FIELDS if not candidate or name not in optional_candidate]
+    missing = [name for name in required_fields if not form.get(name, "").strip()]
     if missing:
         raise PermanentEventError(f"missing required event field: {missing[0]}")
     for name in ("client_event_id", "scene_id"):
@@ -80,12 +83,25 @@ def validate_event_for_upload(
         raise PermanentEventError("detected_at must be ISO-8601") from exc
     if detected_at.tzinfo is None or detected_at.utcoffset() is None:
         raise PermanentEventError("detected_at must include timezone")
-    _in_range(form, "lat", -90.0, 90.0)
-    _in_range(form, "lng", -180.0, 180.0)
-    _in_range(form, "accuracy_m", 0.0, math.inf)
-    _in_range(form, "area_cm2", math.nextafter(0.0, math.inf), 10_000_000.0)
-    _in_range(form, "diameter_cm", math.nextafter(0.0, math.inf), 2_000.0)
-    _in_range(form, "depth_cm", math.nextafter(0.0, math.inf), 500.0)
+    for name, minimum, maximum in (
+        ("lat", -90.0, 90.0), ("lng", -180.0, 180.0), ("accuracy_m", 0.0, math.inf),
+        ("area_cm2", math.nextafter(0.0, math.inf), 10_000_000.0),
+        ("diameter_cm", math.nextafter(0.0, math.inf), 2_000.0),
+        ("depth_cm", math.nextafter(0.0, math.inf), 500.0),
+    ):
+        if not candidate or name in form:
+            _in_range(form, name, minimum, maximum)
+    if candidate:
+        if ("lat" in form) != ("lng" in form):
+            raise PermanentEventError("candidate coordinates must be supplied together")
+        if form.get("detection_status") not in {"needs_review", "confirmed"}:
+            raise PermanentEventError("candidate detection_status is invalid")
+        try:
+            count = int(form.get("sighting_count", ""))
+        except ValueError as exc:
+            raise PermanentEventError("sighting_count must be a positive integer") from exc
+        if count < 1 or str(count) != form["sighting_count"]:
+            raise PermanentEventError("sighting_count must be a positive integer")
     _in_range(form, "segmentation_confidence", 0.0, 1.0)
     if "measurement_confidence" in form:
         _in_range(form, "measurement_confidence", 0.0, 1.0)

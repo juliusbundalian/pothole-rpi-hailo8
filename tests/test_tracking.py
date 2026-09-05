@@ -8,6 +8,21 @@ def observation(box, frame, quality=0.8):
 
 
 class TrackingTests(unittest.TestCase):
+    def test_motion_prediction_associates_third_box_without_last_box_overlap(self):
+        tracker = MultiPotholeTracker()
+        for frame, x in enumerate((0, 10, 30)):
+            tracker.update([observation((x, 0, x + 20, 20), frame)])
+        self.assertEqual(len(tracker.flush()), 1)
+
+    def test_elapsed_timeout_preserves_a_single_candidate(self):
+        tracker = MultiPotholeTracker(keep_unconfirmed=True, max_gap_s=0.5)
+        tracker.update([observation((0, 0, 20, 20), 0)])
+        self.assertEqual(tracker.update([], frame_monotonic=0.4), [])
+        ended = tracker.update([], frame_monotonic=0.6)
+        self.assertEqual(len(ended), 1)
+        self.assertFalse(ended[0].confirmed)
+        self.assertEqual(ended[0].hits, 1)
+
     def test_two_visible_potholes_remain_separate_and_finalize_once(self):
         tracker = MultiPotholeTracker(confirmation_hits=3, max_misses=1)
         for frame in range(3):

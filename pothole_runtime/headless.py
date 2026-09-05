@@ -3,36 +3,68 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 import os
 import sys
+from typing import Any, Callable, Mapping
 
 from . import app
 from .connection import ApiConnectionConfig
 from .event_ledger import EventLedger
 from .event_pipeline import EventPipelineConfig, RoadWatchEventPipeline
-from .gps import GpsFixBuffer, NeoM8NReader
+from .gps import FixedTestLocationProvider, GpsFixBuffer, NeoM8NReader
 from .uploader import RoadWatchUploader, UploaderWorker
+
+
+FIXED_TEST_CONFIRMATION = "SAN_LORENZO_RUIZ_TEST_ONLY"
+
+
+def build_location_resources(
+    environment: Mapping[str, str],
+    *,
+    serial_factory: Callable[..., Any] | None = None,
+) -> tuple[Any, NeoM8NReader | None, Any | None]:
+    source = environment.get("ROADWATCH_LOCATION_SOURCE", "gps").strip().lower()
+    if source == "fixed_test":
+        confirmation = environment.get("ROADWATCH_FIXED_LOCATION_CONFIRM", "")
+        if confirmation != FIXED_TEST_CONFIRMATION:
+            raise ValueError(
+                "fixed test location confirmation requires "
+                "ROADWATCH_FIXED_LOCATION_CONFIRM="
+                + FIXED_TEST_CONFIRMATION
+            )
+        return FixedTestLocationProvider(), None, None
+    if source != "gps":
+        raise ValueError("ROADWATCH_LOCATION_SOURCE must be gps or fixed_test")
+
+    gps_port = environment.get("ROADWATCH_GPS_PORT", "/dev/serial0")
+    gps_baud = int(environment.get("ROADWATCH_GPS_BAUD", "9600"))
+    if serial_factory is None:
+        try:
+            import serial
+        except ImportError as exc:
+            raise RuntimeError("pyserial is required for NEO-M8N headless mode") from exc
+        serial_factory = serial.Serial
+    stream = serial_factory(gps_port, gps_baud, timeout=1.0)
+    fixes = GpsFixBuffer()
+    return fixes, NeoM8NReader(stream, fixes), stream
 
 
 class HeadlessResources:
     def __init__(self) -> None:
         connection = ApiConnectionConfig.from_environment(os.environ)
-        gps_port = os.getenv("ROADWATCH_GPS_PORT", "/dev/serial0")
-        gps_baud = int(os.getenv("ROADWATCH_GPS_BAUD", "9600"))
-        try:
-            import serial
-        except ImportError as exc:
-            raise RuntimeError("pyserial is required for NEO-M8N headless mode") from exc
 
         self.ledger = EventLedger(
             connection.state_dir / "events.sqlite3", connection.state_dir / "evidence"
         )
         self.ledger.recover_uploading()
-        self.ledger.prune_delivered(datetime.now(timezone.utc) - timedelta(days=3))
-        self.gps_stream = serial.Serial(gps_port, gps_baud, timeout=1.0)
-        self.fixes = GpsFixBuffer()
-        self.gps_reader = NeoM8NReader(self.gps_stream, self.fixes)
+        self.ledger.recover_captured()
+        self.fixes, self.gps_reader, self.gps_stream = build_location_resources(os.environ)
+        if self.gps_reader is None:
+            print(
+                "WARNING: fixed test locations are enabled; coordinates are simulated "
+                "and advance once per finalized pothole event",
+                file=sys.stderr,
+            )
         self.pipeline = RoadWatchEventPipeline(
             self.ledger,
             self.fixes,
@@ -41,15 +73,22 @@ class HeadlessResources:
                 calibration_version=os.getenv("ROADWATCH_CALIBRATION_VERSION", "field-calibration-v1"),
                 depth_model_version=os.getenv("ROADWATCH_DEPTH_VERSION", "hailo-depth-v1"),
                 surface_type=os.getenv("ROADWATCH_SURFACE_TYPE", "unknown"),
+                track_max_gap_s=float(os.getenv("ROADWATCH_TRACK_MAX_GAP_S", "0.8")),
+                single_sighting_confidence=(
+                    float(os.environ["ROADWATCH_SINGLE_SIGHTING_CONFIDENCE"])
+                    if os.getenv("ROADWATCH_SINGLE_SIGHTING_CONFIDENCE") else None
+                ),
             ),
         )
         self.uploader_worker = UploaderWorker(RoadWatchUploader(
             self.ledger, api_url=connection.api_url, device_api_key=connection.device_api_key,
+            candidate_upload_enabled=os.getenv("ROADWATCH_CANDIDATE_UPLOAD_ENABLED", "false").lower() == "true",
         ))
         self._closed = False
 
     def start(self) -> None:
-        self.gps_reader.start()
+        if self.gps_reader is not None:
+            self.gps_reader.start()
         self.uploader_worker.start()
 
     def close(self) -> None:
@@ -60,8 +99,10 @@ class HeadlessResources:
             self.pipeline.flush()
         finally:
             self.uploader_worker.close()
-            self.gps_reader.close()
-            self.gps_stream.close()
+            if self.gps_reader is not None:
+                self.gps_reader.close()
+            if self.gps_stream is not None:
+                self.gps_stream.close()
             self.ledger.close()
 
 
@@ -74,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         resources = HeadlessResources()
         resources.start()
         dependencies = replace(app.AppDependencies(), event_processor=resources.pipeline)
-        if "--no-preview" not in arguments:
+        if "--no-preview" not in arguments and "--preview" not in arguments:
             arguments.append("--no-preview")
         if "--no-record" not in arguments and "--record" not in arguments:
             arguments.append("--no-record")

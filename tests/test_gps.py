@@ -1,6 +1,12 @@
 import unittest
 
-from pothole_runtime.gps import GpsFix, GpsFixBuffer, parse_gga, parse_rmc
+from pothole_runtime.gps import (
+    FixedTestLocationProvider,
+    GpsFix,
+    GpsFixBuffer,
+    parse_gga,
+    parse_rmc,
+)
 
 
 class GpsTests(unittest.TestCase):
@@ -29,6 +35,34 @@ class GpsTests(unittest.TestCase):
     def test_checksum_and_invalid_coordinates_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "checksum"):
             parse_gga("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*00", 0.0)
+
+    def test_fixed_test_locations_advance_in_road_order_and_wrap(self):
+        locations = FixedTestLocationProvider()
+        expected = [
+            (14.1007621, 122.9548663),
+            (14.0992907, 122.9523167),
+            (14.0978566, 122.9500561),
+            (14.0962851, 122.9478188),
+            (14.0943860, 122.9453363),
+            (14.0922712, 122.9429337),
+            (14.0904754, 122.9411534),
+            (14.0886116, 122.9392736),
+            (14.0862484, 122.9369127),
+            (14.0843759, 122.9348591),
+        ]
+
+        fixes = [locations.closest(float(index)) for index in range(11)]
+
+        self.assertEqual(
+            [(fix.latitude, fix.longitude) for fix in fixes[:10]], expected
+        )
+        self.assertEqual(
+            (fixes[10].latitude, fixes[10].longitude), expected[0]
+        )
+        self.assertTrue(all(fix.quality == 6 for fix in fixes))
+        self.assertTrue(all(fix.accuracy_m == 10.0 for fix in fixes))
+        self.assertTrue(all(fix.satellite_count is None for fix in fixes))
+        self.assertTrue(all(fix.hdop is None for fix in fixes))
 
 
 if __name__ == "__main__":

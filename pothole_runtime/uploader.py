@@ -45,6 +45,7 @@ class RoadWatchUploader:
         clock: Callable[[], float] = time.time,
         jitter: Callable[[float, float], float] = random.uniform,
         timeout: tuple[float, float] = (5.0, 20.0),
+        candidate_upload_enabled: bool = False,
     ) -> None:
         if not api_url.startswith(("http://", "https://")):
             raise ValueError("api_url must be HTTP(S)")
@@ -55,6 +56,8 @@ class RoadWatchUploader:
             session = requests.Session()
         self._ledger = ledger
         self._endpoint = api_url.rstrip("/") + "/detections"
+        self._candidate_endpoint = api_url.rstrip("/") + "/candidates"
+        self.candidate_upload_enabled = candidate_upload_enabled
         self._key = device_api_key
         self._session = session
         self._clock = clock
@@ -65,7 +68,7 @@ class RoadWatchUploader:
     def run_once(self) -> UploadResult:
         if self.authentication_paused:
             return UploadResult("auth_paused")
-        event = self._ledger.claim_due(self._clock())
+        event = self._ledger.claim_due(self._clock(), include_candidates=self.candidate_upload_enabled)
         if event is None:
             return UploadResult("idle")
         try:
@@ -103,7 +106,7 @@ class RoadWatchUploader:
         form = multipart_form(event)
         with event.evidence_path.open("rb") as evidence:
             return self._session.post(
-                self._endpoint,
+                self._candidate_endpoint if event.payload.get("event_kind") == "candidate" else self._endpoint,
                 headers={"X-Device-API-Key": self._key},
                 data=form,
                 files={"image": (event.evidence_path.name, evidence, "image/jpeg")},

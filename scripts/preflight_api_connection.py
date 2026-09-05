@@ -94,10 +94,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check RoadWatch API reachability without authentication or mutation."
     )
-    parser.parse_args(argv)
+    parser.add_argument("--allow-offline", action="store_true",
+                        help="Permit local capture when configuration/storage pass but the API is unreachable")
+    args = parser.parse_args(argv)
     report = run_preflight(os.environ, _http_probe)
     print(json.dumps(report, sort_keys=True))
-    return 0 if report["ok"] else 1
+    local_ready = report["checks"]["configuration"] == "valid" and report["checks"]["state"] == "writable"
+    if args.allow_offline and local_ready and not report["ok"]:
+        print("WARNING: API unreachable; starting local capture with queued uploads.", file=sys.stderr)
+    return 0 if report["ok"] or (args.allow_offline and local_ready) else 1
 
 
 if __name__ == "__main__":

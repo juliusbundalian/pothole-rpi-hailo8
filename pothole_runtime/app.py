@@ -28,6 +28,7 @@ if __package__ in {None, ""}:
     __package__ = "pothole_runtime"
 
 from .config import CameraConfig, ModelConfig, OutputConfig, RuntimeConfig
+from .diagnostics import FrameTimings
 
 
 DEFAULT_RUNTIME_CONFIG = BUNDLE_ROOT / "config" / "runtime.yaml"
@@ -541,19 +542,23 @@ def run(config: RuntimeConfig, dependencies: AppDependencies) -> RunSummary:
 
             outputs = dependencies.outputs_factory(config.output, metadata)
             _register_close(stack, outputs, "outputs")
+            timing_path = (config.output.jsonl or config.output.directory / "run.jsonl").with_suffix(".timings.jsonl")
+            timings = stack.enter_context(FrameTimings(timing_path))
 
             while dependencies.max_frames == 0 or frames < dependencies.max_frames:
                 frame_started = dependencies.perf_counter()
                 frame = camera.read()
                 if calibration is not None:
                     frame = dependencies.undistort_frame(frame, calibration)
-
+                captured_at = dependencies.perf_counter()
                 inference = scheduler.process(frame, frames)
+                inferred_at = dependencies.perf_counter()
                 measurements = dependencies.measure_frame(
                     inference,
                     calibration,
                     (config.camera.height, config.camera.width),
                 )
+                measured_at = dependencies.perf_counter()
                 rolling_fps = metrics.update_fps(dependencies.perf_counter())
                 annotated = dependencies.annotate_frame(
                     frame,
@@ -572,7 +577,7 @@ def run(config: RuntimeConfig, dependencies: AppDependencies) -> RunSummary:
                     )
                     for measurement in measurements
                 ]
-                outputs.write_frame(frames, annotated, records)
+                annotated_at = dependencies.perf_counter()
                 if dependencies.event_processor is not None:
                     dependencies.event_processor.process_frame(
                         frame_index=frames,
@@ -581,7 +586,21 @@ def run(config: RuntimeConfig, dependencies: AppDependencies) -> RunSummary:
                         masks=inference.segmentation.masks,
                         measurements=measurements,
                     )
+                persisted_at = dependencies.perf_counter()
+                outputs.write_frame(frames, annotated, records)
                 frame_finished = dependencies.perf_counter()
+                timings.write({
+                    "frame_index": frames, "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "frame_monotonic": frame_started, "observation_count": len(measurements),
+                    "capture_ms": (captured_at - frame_started) * 1000,
+                    "inference_ms": (inferred_at - captured_at) * 1000,
+                    "measurement_ms": (measured_at - inferred_at) * 1000,
+                    "annotation_output_ms": ((annotated_at - measured_at) + (frame_finished - persisted_at)) * 1000,
+                    "event_persistence_ms": (persisted_at - annotated_at) * 1000,
+                    "total_processing_ms": (frame_finished - frame_started) * 1000,
+                    "segmentation_ms": inference.segmentation.latency_ms,
+                    "depth_ms": inference.depth.latency_ms if inference.depth_age_frames == 0 else 0.0,
+                })
                 metrics.add_latencies(
                     inference,
                     max(0.0, (frame_finished - frame_started) * 1_000.0),
@@ -643,7 +662,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="frame bound; zero runs until stopped",
     )
-    parser.add_argument(
+    preview_options = parser.add_mutually_exclusive_group()
+    preview_options.add_argument("--preview", action="store_true", help="enable the live OpenCV preview")
+    preview_options.add_argument(
         "--no-preview",
         action="store_true",
         help="disable the live OpenCV preview",
@@ -671,6 +692,8 @@ def config_from_args(args: argparse.Namespace) -> RuntimeConfig:
         output_changes["run_manifest"] = args.run_manifest
     if args.no_preview:
         output_changes["preview"] = False
+    elif args.preview:
+        output_changes["preview"] = True
     output = replace(config.output, **output_changes)
     effective = replace(config, models=models, output=output)
     effective.validate()

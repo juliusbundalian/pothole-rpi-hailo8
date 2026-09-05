@@ -1,0 +1,23 @@
+[Unit]
+Description=RoadWatch continuous RPi pothole detection
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=axiom
+Group=axiom
+WorkingDirectory=/home/axiom/pothole-rpi-hailo8
+ExecStart=/home/axiom/pothole-rpi-hailo8/scripts/run_production_boot.sh
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=30
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

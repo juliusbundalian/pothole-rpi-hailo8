@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from typing import Any, Callable
-from uuid import uuid4
 
 import numpy as np
 
@@ -47,6 +46,14 @@ class EventPipelineConfig:
     surface_type: str = "unknown"
     surface_source: str = "configured"
     gps_max_age_s: float = 2.0
+    track_max_gap_s: float = 0.8
+    single_sighting_confidence: float | None = None
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.track_max_gap_s) or self.track_max_gap_s <= 0:
+            raise ValueError("track_max_gap_s must be positive and finite")
+        if self.single_sighting_confidence is not None and not 0 < self.single_sighting_confidence <= 1:
+            raise ValueError("single_sighting_confidence must be in (0,1]")
 
 
 class RoadWatchEventPipeline:
@@ -62,8 +69,10 @@ class RoadWatchEventPipeline:
         self.ledger = ledger
         self.gps_fixes = gps_fixes
         self.config = config
-        self.tracker = tracker or MultiPotholeTracker()
+        self.tracker = tracker or MultiPotholeTracker(keep_unconfirmed=True, max_gap_s=config.track_max_gap_s)
+        self.tracker.keep_unconfirmed = True
         self.jpeg_encoder = jpeg_encoder
+        self._saved: dict[str, tuple[int, int, dict[str, object]]] = {}
 
     def process_frame(
         self,
@@ -90,14 +99,57 @@ class RoadWatchEventPipeline:
                 frame_monotonic=frame_monotonic, measurement=measurement,
                 evidence=np.array(annotated_frame, copy=True), quality_score=score,
             ))
-        return [self._persist(track) for track in self.tracker.update(observations)]
+        ended = self.tracker.update(observations, frame_monotonic=frame_monotonic)
+        # Persist active tracks on their first sighting, before they can expire.
+        for track in self.tracker.active_tracks():
+            self._capture_candidate(track)
+        self.ledger.record_sightings([
+            (event_id, {"frame_index": obs.frame_index, "frame_monotonic": obs.frame_monotonic,
+                        "bbox": obs.bbox, "confidence": obs.confidence})
+            for event_id, obs in self.tracker.last_assignments
+        ])
+        return [self._queue(track) for track in ended]
 
     def flush(self) -> list[PendingEvent]:
-        return [self._persist(track) for track in self.tracker.flush()]
+        return [self._queue(track) for track in self.tracker.flush()]
 
-    def _persist(self, track: FinalizedTrack) -> PendingEvent:
+    def _capture_candidate(self, track: FinalizedTrack) -> None:
+        saved = self._saved.get(track.track_id)
+        if saved is not None and saved[1] == track.hits:
+            return
+        improved = saved is None or saved[0] != track.best.frame_index
+        payload = self._payload(track) if improved else dict(saved[2])
+        payload.update(event_kind="candidate", detection_status="needs_review",
+                       review_reason="awaiting_confirmation", sighting_count=track.hits)
+        jpeg = self.jpeg_encoder(track.best.evidence) if improved else None
+        if saved is None:
+            self.ledger.capture(payload, jpeg, state="captured")
+        else:
+            self.ledger.update_captured(track.track_id, payload, jpeg)
+        self._saved[track.track_id] = (track.best.frame_index, track.hits, payload)
+
+    def _queue(self, track: FinalizedTrack) -> PendingEvent:
+        self._capture_candidate(track)
+        payload = dict(self._saved[track.track_id][2])
+        threshold = self.config.single_sighting_confidence
+        confirmed = track.confirmed or (threshold is not None and track.best.confidence >= threshold)
+        reasons = []
+        if not confirmed:
+            reasons.append("insufficient_sightings")
+        if payload["lat"] is None or payload["lng"] is None:
+            reasons.append("missing_gps")
+        if any(payload[name] is None for name in ("area_cm2", "diameter_cm", "depth_cm")):
+            reasons.append("invalid_measurement")
+        payload.update(event_kind="candidate" if reasons else "detection",
+                       detection_status="needs_review" if reasons else "confirmed",
+                       review_reason=",".join(reasons), sighting_count=track.hits)
+        event = self.ledger.finalize_capture(track.track_id, payload)
+        del self._saved[track.track_id]
+        return event
+
+    def _payload(self, track: FinalizedTrack) -> dict[str, object]:
         measurement = track.best.measurement
-        client_event_id = str(uuid4())
+        client_event_id = track.track_id
         fix = self.gps_fixes.closest(track.best.frame_monotonic, self.config.gps_max_age_s)
         valid_measurement = (
             measurement.quality_status != "invalid"
@@ -105,14 +157,22 @@ class RoadWatchEventPipeline:
             and measurement.estimated_equivalent_diameter_cm is not None
             and measurement.estimated_robust_depth_cm is not None
         )
-        ready = fix is not None and valid_measurement
+        def metric(value: float | None, maximum: float) -> float | None:
+            return value if valid_measurement and value is not None and math.isfinite(value) and 0 < value <= maximum else None
+        area = metric(measurement.estimated_surface_area_cm2, 10_000_000.0)
+        diameter = metric(measurement.estimated_equivalent_diameter_cm, 2_000.0)
+        depth = metric(measurement.estimated_robust_depth_cm, 500.0)
         payload: dict[str, object] = {
             "client_event_id": client_event_id,
             "scene_id": track.scene_id,
             "detected_at": measurement.timestamp,
-            "lat": fix.latitude if fix else 0.0,
-            "lng": fix.longitude if fix else 0.0,
-            "accuracy_m": max(1.0, (fix.hdop or 10.0) * 5.0) if fix else 9999.0,
+            "lat": fix.latitude if fix else None,
+            "lng": fix.longitude if fix else None,
+            "accuracy_m": (
+                fix.accuracy_m
+                if fix and fix.accuracy_m is not None
+                else max(1.0, (fix.hdop or 10.0) * 5.0) if fix else None
+            ),
             "antenna_lat": fix.latitude if fix else None,
             "antenna_lng": fix.longitude if fix else None,
             "gps_fix_age_ms": round(abs(fix.received_monotonic - track.best.frame_monotonic) * 1000) if fix else None,
@@ -122,11 +182,11 @@ class RoadWatchEventPipeline:
             "heading_deg": fix.heading_deg if fix else None,
             "coordinates_corrected": False,
             "model_version": self.config.model_version,
-            "area_cm2": measurement.estimated_surface_area_cm2,
-            "diameter_cm": measurement.estimated_equivalent_diameter_cm,
-            "depth_cm": measurement.estimated_robust_depth_cm,
-            "max_depth_cm": measurement.estimated_maximum_depth_cm,
-            "edge_severity_level": severity_for_depth(measurement.estimated_robust_depth_cm) if valid_measurement else None,
+            "area_cm2": area,
+            "diameter_cm": diameter,
+            "depth_cm": depth,
+            "max_depth_cm": metric(measurement.estimated_maximum_depth_cm, 500.0),
+            "edge_severity_level": severity_for_depth(depth) if depth is not None else None,
             "segmentation_confidence": measurement.segmentation_confidence,
             "surface_type": self.config.surface_type,
             "surface_source": self.config.surface_source,
@@ -135,7 +195,7 @@ class RoadWatchEventPipeline:
             "depth_model_version": self.config.depth_model_version,
             "measurement_method": "road-plane-p95-v1",
         }
-        return self.ledger.capture(payload, self.jpeg_encoder(track.best.evidence), state="ready" if ready else "review")
+        return payload
 
 
 __all__ = ["EventPipelineConfig", "RoadWatchEventPipeline", "severity_for_depth"]

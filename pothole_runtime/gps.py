@@ -23,6 +23,7 @@ class GpsFix:
     altitude_m: float | None = None
     speed_mps: float | None = None
     heading_deg: float | None = None
+    accuracy_m: float | None = None
 
     @property
     def valid(self) -> bool:
@@ -128,6 +129,44 @@ class GpsFixBuffer:
         return result
 
 
+class FixedTestLocationProvider:
+    """Deterministic test-only locations on San Lorenzo Ruiz Road."""
+
+    _LOCATIONS = (
+        (14.1007621, 122.9548663),
+        (14.0992907, 122.9523167),
+        (14.0978566, 122.9500561),
+        (14.0962851, 122.9478188),
+        (14.0943860, 122.9453363),
+        (14.0922712, 122.9429337),
+        (14.0904754, 122.9411534),
+        (14.0886116, 122.9392736),
+        (14.0862484, 122.9369127),
+        (14.0843759, 122.9348591),
+    )
+
+    def __init__(self, *, accuracy_m: float = 10.0) -> None:
+        if not math.isfinite(accuracy_m) or accuracy_m < 0:
+            raise ValueError("fixed test accuracy must be a non-negative finite number")
+        self._accuracy_m = float(accuracy_m)
+        self._next_index = 0
+        self._lock = threading.Lock()
+
+    def closest(self, frame_monotonic: float, max_age_s: float = 2.0) -> GpsFix:
+        if not math.isfinite(frame_monotonic) or not math.isfinite(max_age_s) or max_age_s < 0:
+            raise ValueError("frame time and maximum age must be finite")
+        with self._lock:
+            latitude, longitude = self._LOCATIONS[self._next_index]
+            self._next_index = (self._next_index + 1) % len(self._LOCATIONS)
+        return GpsFix(
+            latitude,
+            longitude,
+            frame_monotonic,
+            quality=6,
+            accuracy_m=self._accuracy_m,
+        )
+
+
 class NeoM8NReader:
     """Background NMEA consumer; malformed sentences are ignored and counted."""
 
@@ -167,4 +206,7 @@ class NeoM8NReader:
             self._thread.join(timeout=2.0)
 
 
-__all__ = ["GpsFix", "GpsFixBuffer", "NeoM8NReader", "parse_gga", "parse_rmc"]
+__all__ = [
+    "FixedTestLocationProvider", "GpsFix", "GpsFixBuffer", "NeoM8NReader",
+    "parse_gga", "parse_rmc",
+]

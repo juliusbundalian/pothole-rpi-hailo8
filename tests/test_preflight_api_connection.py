@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from scripts.preflight_api_connection import _check_state_dir, run_preflight
+from scripts.preflight_api_connection import _check_state_dir, run_preflight, main
 
 
 def environment_values(state_dir):
@@ -20,6 +20,14 @@ def environment_values(state_dir):
 
 
 class PreflightApiConnectionTests(unittest.TestCase):
+    def test_allow_offline_still_requires_valid_local_configuration(self):
+        with mock.patch.dict(os.environ, environment_values(self.temp.name), clear=True):
+            with mock.patch("scripts.preflight_api_connection._http_probe", side_effect=TimeoutError):
+                with mock.patch("builtins.print"):
+                    self.assertEqual(main(["--allow-offline"]), 0)
+                    self.assertEqual(main([]), 1)
+                    with mock.patch.dict(os.environ, {"ROADWATCH_DEVICE_API_KEY": ""}):
+                        self.assertEqual(main(["--allow-offline"]), 1)
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
